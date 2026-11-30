@@ -1,6 +1,5 @@
-codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.sessionContext': { required: false }, 'codexpp.usage': { required: false } }, apply(ctx) {
-  const currentApi = ctx.get('sessionContext');
-  const api = currentApi ?? ctx.get('codexpp.sessionContext');
+codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.usage': { required: false } }, apply(ctx) {
+  const api = ctx.get('sessionContext');
   if (!api) return;
   const zh = () => (ctx.locale.current || document.documentElement.lang || 'en').startsWith('zh');
   const t = (cn, en) => zh() ? cn : en;
@@ -213,7 +212,7 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.se
     if (event.key === 'Escape') { event.preventDefault(); close(); }
   }, true);
   ctx.listen(window, 'focus', () => { void api.refresh().then(paint).catch((reason) => ctx.fail(reason)); });
-  ctx.on(currentApi ? 'sessionContext/changed' : 'session-context/changed', paint);
+  ctx.on('sessionContext/changed', paint);
   ctx.onScan(paint, { phase: 'light' });
   paint();
 } });

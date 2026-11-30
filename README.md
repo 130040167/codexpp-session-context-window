@@ -7,7 +7,7 @@
 ## 安装方式
 
 > [!IMPORTANT]
-> `v0.2.1` 支持 [Codex++ #3299](https://github.com/BigPizzaV3/CodexPlusPlus/pull/3299) 合入后的 `sessionContext` 接口，也兼容旧预览接口 `codexpp.sessionContext`。仅看 Codex++ 的版本号不能确认是否包含该接口；如果宿主不提供这两个接口中的任意一个，拓展不会替换原有圆环。
+> `v0.2.2` 需要包含 [Codex++ #3299](https://github.com/BigPizzaV3/CodexPlusPlus/pull/3299) 所提供的 `sessionContext` 接口。缺少该接口时，拓展不会替换原有圆环。
 
 1. 打开 Codex++ 管理器，进入 **万物皆拓展 → 社区**，打开「显示社区拓展」。
 2. 搜索 **会话上下文调节**，点击「安装」，保留「安装后立即启用」。也可以在「本地」查看启用状态。
