@@ -18,13 +18,16 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.us
     const value = Number(match[1]) * 10 ** places + Number(fraction.padEnd(places, '0'));
     return Number.isSafeInteger(value) && value > 0 ? value : null;
   };
-  const native = '[data-codex-composer-root] span[role="img"]:is([aria-label^="上下文用量"],[aria-label^="Context usage"],[aria-label^="Context window"],[aria-label^="Context used"])';
+  const nativeAction = '[data-cx-context-target="native"]';
+  const native = `[data-codex-composer-root] span:is([role="img"],${nativeAction}):is([aria-label^="上下文用量"],[aria-label^="Context usage"],[aria-label^="Context window"],[aria-label^="Context used"])`;
   const status = '#codex-plus-usage-statusline [data-usage="context"]';
-  const targets = '[data-cx-context-target]';
+  const statusAction = '[data-cx-context-target="status"]';
+  const targets = `${nativeAction},${statusAction}`;
   const isPickerSelection = (target) => target.closest?.('[role="menuitemradio"]')
     && document.querySelector('[data-model-picker-view]');
   let panel = null;
   let anchor = null;
+  let updatePanel = null;
   const make = (tag, name = '', text) => {
     const node = document.createElement(tag);
     node.dataset.codexPlusExt = 'session-context-window';
@@ -34,7 +37,7 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.us
   };
   const close = () => {
     if (!panel) return;
-    panel.remove(); panel = null;
+    panel.remove(); panel = null; updatePanel = null;
     if (anchor?.isConnected) anchor.focus({ preventScroll: true });
     anchor = null;
   };
@@ -68,15 +71,31 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.us
     const cancel = make('button', `${buttonStyle} bg-primary-soft-alpha hover:bg-primary-ghost-hover`, t('取消', 'Cancel')); cancel.type = 'button'; cancel.onclick = close;
     const save = make('button', `${buttonStyle} bg-primary-solid not-disabled:hover:bg-text/80 text-primary-solid`, t('应用', 'Apply')); save.type = 'submit'; footer.append(cancel, save);
     let verified = false;
-    let edited = false;
+    let draft = 'initial';
     const sync = (busy) => {
       input.disabled = !selected.threadId || busy;
       save.disabled = input.disabled || !verified;
-      reset.disabled = save.disabled || selected.override === null;
+      reset.disabled = save.disabled;
     };
     const showError = (reason) => {
       error.textContent = String(reason?.message || reason);
       error.hidden = false;
+    };
+    const updateSelection = (latest) => {
+      if (!latest || latest.threadId !== selected.threadId || latest.model !== selected.model) { close(); return; }
+      selected = latest;
+      if (draft !== 'custom') {
+        const value = compact(draft === 'default' ? latest.defaultWindow : latest.config.model_context_window);
+        if (input.value !== value) {
+          input.value = value;
+          if (document.activeElement === input) input.select();
+        }
+      }
+      const text = t(`默认 ${compact(latest.defaultWindow)}`, `Default ${compact(latest.defaultWindow)}`);
+      if (defaultValue.textContent !== text) {
+        defaultValue.textContent = text;
+        defaultValue.title = `${format(latest.defaultWindow)} tokens`;
+      }
     };
     const apply = async (value) => {
       sync(true); error.hidden = true;
@@ -88,16 +107,23 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.us
       catch (reason) { if (panel === dialog) { showError(reason); sync(false); } }
     };
     input.oninput = () => {
-      edited = true;
+      draft = 'custom';
       input.removeAttribute('aria-invalid');
       if (verified) error.hidden = true;
     };
-    reset.onclick = () => void apply(null);
+    reset.onclick = () => {
+      draft = 'default';
+      updateSelection(selected);
+      input.removeAttribute('aria-invalid');
+      error.hidden = true;
+      input.focus();
+      input.select();
+    };
     form.onsubmit = (event) => {
       event.preventDefault();
       if (save.disabled) return;
       const value = parseWindow(input.value);
-      if (value !== null) { void apply(value); return; }
+      if (value !== null) { void apply(draft === 'default' || value === selected.defaultWindow ? null : value); return; }
       input.setAttribute('aria-invalid', 'true');
       showError(t('请输入正整数 token 数，或使用 K、M，例如 400K 或 1.2M。', 'Enter a positive token count, or use K or M (for example, 400K or 1.2M).'));
       input.focus();
@@ -111,15 +137,10 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.us
     dialog.addEventListener('click', (event) => { if (event.target === dialog) close(); });
     void api.refresh().then((latest) => {
       if (panel !== dialog) return;
-      if (!latest || latest.threadId !== selected.threadId || latest.model !== selected.model) { close(); return; }
-      selected = latest;
+      updateSelection(latest);
+      if (panel !== dialog) return;
       verified = true;
-      if (!edited) {
-        const value = compact(latest.config.model_context_window);
-        if (input.value !== value) { input.value = value; if (document.activeElement === input) input.select(); }
-      }
-      defaultValue.textContent = t(`默认 ${compact(latest.defaultWindow)}`, `Default ${compact(latest.defaultWindow)}`);
-      defaultValue.title = `${format(latest.defaultWindow)} tokens`;
+      updatePanel = updateSelection;
       if (!selected.threadId) defaults.append(t(' · 首条消息发出后可修改', ' · Editable after the first message'));
       sync(false);
     }).catch((reason) => {
@@ -128,45 +149,68 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.us
       showError(reason);
     });
   };
+  const restoreNative = (ring) => {
+    ring.removeAttribute('data-cx-context-target');
+    ring.setAttribute('role', 'img');
+    ring.removeAttribute('tabindex');
+    ring.removeAttribute('aria-haspopup');
+  };
   const paint = () => {
     const current = api.read();
+    for (const ring of document.querySelectorAll(nativeAction)) {
+      if (!current || !ring.matches(native)) restoreNative(ring);
+    }
+    if (current) for (const ring of document.querySelectorAll(native)) {
+      if (!ring.getClientRects().length) continue;
+      // Keep Codex's own trigger, SVG and tooltip handlers on the same node.
+      if (!ring.matches(nativeAction)) {
+        ring.dataset.cxContextTarget = 'native';
+        ring.tabIndex = 0;
+        ring.setAttribute('aria-haspopup', 'dialog');
+      }
+      if (ring.getAttribute('role') !== 'button') ring.setAttribute('role', 'button');
+    }
     const usage = current?.threadId ? ctx.get('codexpp.usage')?.cached(current.threadId) : null;
     const effective = current?.effectiveWindow ?? current?.config.model_context_window;
     const observed = usage?.modelContextWindow;
     const percent = effective && observed && usage?.context != null && (usage.context < 100 || effective <= observed)
       ? Math.round(Math.min(100, usage.context * observed / effective)) : null;
-    for (const button of document.querySelectorAll(targets)) {
-      const selector = button.dataset.cxContextTarget === 'native' ? native : status;
-      if (!current || !button.previousElementSibling?.matches(selector)) button.remove();
+    for (const button of document.querySelectorAll(statusAction)) {
+      if (!current || !button.previousElementSibling?.matches(status)) button.remove();
     }
-    if (current) for (const target of document.querySelectorAll(`${native},${status}`)) {
-      let button = target.nextElementSibling?.matches(targets) ? target.nextElementSibling : null;
+    if (current) for (const target of document.querySelectorAll(status)) {
+      let button = target.nextElementSibling?.matches(statusAction) ? target.nextElementSibling : null;
       if (!button && !target.getClientRects().length) continue;
       if (!button) {
         button = make('button', 'cx-context-target'); button.type = 'button';
-        button.dataset.cxContextTarget = target.matches(status) ? 'status' : 'native';
+        button.dataset.cxContextTarget = 'status';
         button.setAttribute('aria-haspopup', 'dialog');
         const ring = make('span', 'cx-context-ring'); ring.setAttribute('aria-hidden', 'true'); button.append(ring);
-        if (target.matches(status)) button.append(make('span', 'cx-context-value'));
+        button.append(make('span', 'cx-context-value'));
         target.after(button);
       }
-      const title = t(`上下文设置 · ${format(effective)} tokens`, `Context settings · ${format(effective)} tokens`);
-      if (button.title !== title) { button.title = title; button.setAttribute('aria-label', title); }
+      // No title here: inherit the original full tooltip from the status line.
+      const label = t(`上下文设置 · ${format(effective)} tokens`, `Context settings · ${format(effective)} tokens`);
+      if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label);
       const fill = `${percent ?? 0}%`;
       if (button.style.getPropertyValue('--cx-context-fill') !== fill) button.style.setProperty('--cx-context-fill', fill);
       const value = button.querySelector('.cx-context-value');
       const text = percent === null ? compact(effective) : `${percent}% · ${compact(effective)}`;
       if (value && value.textContent !== text) value.textContent = text;
     }
-    if (panel && !anchor?.isConnected) close();
+    if (panel) {
+      if (!anchor.isConnected || !anchor.matches(targets)) close();
+      else updatePanel?.(current);
+    }
   };
   ctx.effect(() => {
     const style = make('style'); style.id = 'codex-plus-ext-session-context-window-style';
     style.textContent = `
-      ${native}:has(+ ${targets}), ${status}:has(+ ${targets}){display:none!important}
+      ${status}:has(+ ${statusAction}){display:none!important}
+      ${nativeAction}{cursor:pointer;border-radius:4px;min-inline-size:20px;min-block-size:20px}
       .cx-context-target{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:0;background:none;color:var(--color-token-text-secondary,var(--codex-plus-muted));min-width:20px;height:20px;padding:0 3px;border-radius:5px;font:inherit;cursor:pointer;white-space:nowrap}
       .cx-context-target[data-cx-context-target="status"]{height:17px;min-width:77px;padding:0 2px;font-variant-numeric:tabular-nums}
-      .cx-context-target:hover,.cx-context-reset:hover,.cx-context-cancel:hover{background:var(--color-token-bg-tertiary,var(--codex-plus-bg-hover,rgba(127,127,127,.14)))}
+      ${nativeAction}:hover,.cx-context-target:hover,.cx-context-reset:hover,.cx-context-cancel:hover{background:var(--color-token-bg-tertiary,var(--codex-plus-bg-hover,rgba(127,127,127,.14)))}
       .cx-context-ring{display:block;flex:0 0 12px;width:12px;height:12px;border-radius:50%;background:conic-gradient(currentColor var(--cx-context-fill),color-mix(in srgb,currentColor 28%,transparent) 0);mask:radial-gradient(transparent 48%,#000 54%)}
       #cx-context-panel{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(420px,92vw);height:fit-content;max-height:calc(100vh - 24px);padding:0;border:0;border-radius:var(--radius-3xl,25px);color:var(--color-text,var(--color-token-text-primary));background:color-mix(in oklab,var(--color-surface-elevated-secondary,var(--codex-plus-bg-elevated)) 90%,transparent);box-shadow:0 0 0 .5px var(--color-border,var(--codex-plus-border)),var(--shadow-lg,0 4px 8px -2px #0002);backdrop-filter:blur(24px);font:inherit;overflow:auto}
       .cx-context-panel::backdrop{background:rgba(0,0,0,.20)}
@@ -178,11 +222,16 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.us
       .cx-context-input{font-variant-numeric:tabular-nums}
       .cx-context-footer{justify-content:flex-end;margin-top:4px;flex-wrap:wrap}
       .cx-context-reset{width:24px;height:24px;display:grid;place-items:center;padding:0;border:0;border-radius:4px;background:none;color:inherit;cursor:pointer}.cx-context-reset svg{width:16px;height:16px}
-      .cx-context-reset:focus-visible,.cx-context-target:focus-visible{outline:2px solid var(--color-ring,currentColor);outline-offset:1px}
+      ${nativeAction}:focus-visible,.cx-context-reset:focus-visible,.cx-context-target:focus-visible{outline:2px solid var(--color-ring,currentColor);outline-offset:1px}
       .cx-context-reset:disabled{opacity:.4;cursor:default}.cx-context-error{color:var(--color-text-danger,#d63939);overflow-wrap:anywhere}
     `;
     document.head.append(style);
-    return () => { close(); document.querySelectorAll(targets).forEach((button) => button.remove()); style.remove(); };
+    return () => {
+      close();
+      document.querySelectorAll(nativeAction).forEach(restoreNative);
+      document.querySelectorAll(statusAction).forEach((button) => button.remove());
+      style.remove();
+    };
   });
   ctx.listen(document, 'click', (event) => {
     const button = event.target.closest?.(targets);
@@ -205,11 +254,22 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.us
   }, true);
   ctx.listen(window, 'keydown', (event) => {
     if (!panel?.contains(event.target)) {
+      if ((event.key === 'Enter' || event.key === ' ') && event.target.matches?.(nativeAction)) {
+        event.preventDefault();
+        if (event.key === 'Enter' && !event.repeat) open(event.target);
+        return;
+      }
       if ((event.key === 'Enter' || event.key === ' ') && isPickerSelection(event.target)) afterPickerSelection();
       return;
     }
     event.stopPropagation();
     if (event.key === 'Escape') { event.preventDefault(); close(); }
+  }, true);
+  ctx.listen(window, 'keyup', (event) => {
+    if (event.key === ' ' && event.target.matches?.(nativeAction)) {
+      event.preventDefault();
+      open(event.target);
+    }
   }, true);
   ctx.listen(window, 'focus', () => { void api.refresh().then(paint).catch((reason) => ctx.fail(reason)); });
   ctx.on('sessionContext/changed', paint);
