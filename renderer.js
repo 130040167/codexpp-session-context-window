@@ -20,7 +20,8 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.us
   };
   const nativeAction = '[data-cx-context-target="native"]';
   const native = `[data-codex-composer-root] span:is([role="img"],${nativeAction}):is([aria-label^="上下文用量"],[aria-label^="Context usage"],[aria-label^="Context window"],[aria-label^="Context used"])`;
-  const status = '#codex-plus-usage-statusline [data-usage="context"]';
+  const statuslineSelector = '#codex-plus-usage-statusline';
+  const status = `${statuslineSelector} [data-usage="context"]`;
   const statusAction = '[data-cx-context-target="status"]';
   const targets = `${nativeAction},${statusAction}`;
   const isPickerSelection = (target) => target.closest?.('[role="menuitemradio"]')
@@ -28,6 +29,7 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.us
   let panel = null;
   let anchor = null;
   let updatePanel = null;
+  let observedStatusline = null;
   const make = (tag, name = '', text) => {
     const node = document.createElement(tag);
     node.dataset.codexPlusExt = 'session-context-window';
@@ -170,11 +172,17 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.us
       }
       if (ring.getAttribute('role') !== 'button') ring.setAttribute('role', 'button');
     }
+    // The shared scan skips extension DOM. The statusline updates its title when usage changes.
+    const statusline = current ? document.querySelector(statuslineSelector) : null;
+    if (statusline !== observedStatusline) {
+      usageObserver.disconnect();
+      observedStatusline = statusline;
+      if (statusline) usageObserver.observe(statusline, { attributes: true, attributeFilter: ['title'] });
+    }
+    // The configured window can change before a turn reports usage under the new window.
     const usage = current?.threadId ? ctx.get('codexpp.usage')?.cached(current.threadId) : null;
-    const effective = current?.effectiveWindow ?? current?.config.model_context_window;
     const observed = usage?.modelContextWindow;
-    const percent = effective && observed && usage?.context != null && (usage.context < 100 || effective <= observed)
-      ? Math.round(Math.min(100, usage.context * observed / effective)) : null;
+    const percent = usage?.context == null ? null : Math.round(usage.context);
     for (const button of document.querySelectorAll(statusAction)) {
       if (!current || !button.previousElementSibling?.matches(status)) button.remove();
     }
@@ -190,12 +198,12 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.us
         target.after(button);
       }
       // No title here: inherit the original full tooltip from the status line.
-      const label = t(`上下文设置 · ${format(effective)} tokens`, `Context settings · ${format(effective)} tokens`);
+      const text = observed > 0 ? `${percent === null ? '' : `${percent}% · `}${compact(observed)}` : '--';
+      const label = `${t('上下文设置', 'Context settings')} · ${text}`;
       if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label);
       const fill = `${percent ?? 0}%`;
       if (button.style.getPropertyValue('--cx-context-fill') !== fill) button.style.setProperty('--cx-context-fill', fill);
       const value = button.querySelector('.cx-context-value');
-      const text = percent === null ? compact(effective) : `${percent}% · ${compact(effective)}`;
       if (value && value.textContent !== text) value.textContent = text;
     }
     if (panel) {
@@ -203,6 +211,7 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.us
       else updatePanel?.(current);
     }
   };
+  const usageObserver = new MutationObserver(paint);
   ctx.effect(() => {
     const style = make('style'); style.id = 'codex-plus-ext-session-context-window-style';
     style.textContent = `
@@ -227,6 +236,7 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.us
     `;
     document.head.append(style);
     return () => {
+      usageObserver.disconnect();
       close();
       document.querySelectorAll(nativeAction).forEach(restoreNative);
       document.querySelectorAll(statusAction).forEach((button) => button.remove());
