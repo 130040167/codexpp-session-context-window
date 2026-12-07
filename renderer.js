@@ -106,13 +106,7 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.us
       try {
         const result = await api.set(selected.threadId, selected.model, value);
         if (result?.status === 'deferred') ctx.toast(t('已保存，下次发送前应用。', 'Saved. Applies before the next message.'));
-        if (panel !== dialog) return;
-        draft = 'initial';
-        updateSelection(api.read());
-        if (panel !== dialog) return;
-        sync(false);
-        input.focus();
-        input.select();
+        if (panel === dialog) close();
       }
       catch (reason) { if (panel === dialog) { showError(reason); sync(false); } }
     };
