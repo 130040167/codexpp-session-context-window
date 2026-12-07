@@ -69,13 +69,14 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.us
     error.id = 'cx-context-error';
     const footer = make('div', 'cx-context-footer');
     const buttonStyle = 'no-drag cursor-interaction disabled:cursor-default focus:outline-hidden disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-ring whitespace-nowrap border rounded-button-action border-default px-4 py-1.5 text-base leading-[18px]';
-    const cancel = make('button', `${buttonStyle} bg-primary-soft-alpha hover:bg-primary-ghost-hover`, t('取消', 'Cancel')); cancel.type = 'button'; cancel.onclick = close;
-    const save = make('button', `${buttonStyle} bg-primary-solid not-disabled:hover:bg-text/80 text-primary-solid`, t('应用', 'Apply')); save.type = 'submit'; footer.append(cancel, save);
+    const dismiss = make('button', `${buttonStyle} bg-primary-soft-alpha hover:bg-primary-ghost-hover`, t('关闭', 'Close')); dismiss.type = 'button'; dismiss.onclick = close;
+    const save = make('button', `${buttonStyle} bg-primary-solid not-disabled:hover:bg-text/80 text-primary-solid`); save.type = 'submit'; footer.append(dismiss, save);
     let verified = false;
     let draft = 'initial';
     const sync = (busy) => {
       input.disabled = !selected.threadId || busy;
       save.disabled = input.disabled || !verified;
+      save.textContent = busy ? t('应用中…', 'Applying…') : t('应用', 'Apply');
       reset.disabled = save.disabled;
     };
     const showError = (reason) => {
@@ -105,7 +106,13 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.us
       try {
         const result = await api.set(selected.threadId, selected.model, value);
         if (result?.status === 'deferred') ctx.toast(t('已保存，下次发送前应用。', 'Saved. Applies before the next message.'));
-        if (panel === dialog) close();
+        if (panel !== dialog) return;
+        draft = 'initial';
+        updateSelection(api.read());
+        if (panel !== dialog) return;
+        sync(false);
+        input.focus();
+        input.select();
       }
       catch (reason) { if (panel === dialog) { showError(reason); sync(false); } }
     };
@@ -135,7 +142,7 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.us
     sync(false);
     form.append(header, make('div', 'cx-context-model', selected.label), input, defaults, error, footer);
     dialog.append(form); document.body.append(dialog); dialog.showModal();
-    if (input.disabled) cancel.focus(); else { input.focus(); input.select(); }
+    if (input.disabled) dismiss.focus(); else { input.focus(); input.select(); }
     dialog.addEventListener('cancel', (event) => { event.preventDefault(); close(); });
     dialog.addEventListener('click', (event) => { if (event.target === dialog) close(); });
     void api.refresh().then((latest) => {
