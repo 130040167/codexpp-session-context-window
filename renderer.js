@@ -58,11 +58,10 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.us
     header.append(heading, reset);
     const input = make('input', 'cx-context-input min-w-0 border text-default outline-none placeholder:text-tertiary aria-invalid:border-text-danger aria-invalid:ring-2 aria-invalid:ring-text-danger/20 disabled:cursor-not-allowed disabled:text-secondary w-full h-9 rounded-md bg-primary-soft px-2.5 text-sm focus:border-ring disabled:bg-text/5 border-primary-outline');
     input.id = 'cx-context-window'; input.type = 'text'; input.spellcheck = false; input.autocomplete = 'off';
-    input.placeholder = '400K';
     input.setAttribute('aria-label', t('上下文窗口大小（tokens）', 'Context window size (tokens)'));
     input.setAttribute('aria-describedby', 'cx-context-default cx-context-error');
     const defaults = make('div', 'cx-context-default'); defaults.id = 'cx-context-default';
-    const defaultValue = make('span', '', t('正在读取默认窗口…', 'Reading the default window…'));
+    const defaultValue = make('span');
     const scope = make('span', '', t('仅对本会话中的此模型生效', 'This chat and model only'));
     scope.id = 'cx-context-scope';
     defaults.append(defaultValue, ' · ', scope);
@@ -70,13 +69,14 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.us
     error.id = 'cx-context-error';
     const footer = make('div', 'cx-context-footer');
     const buttonStyle = 'no-drag cursor-interaction disabled:cursor-default focus:outline-hidden disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-ring whitespace-nowrap border rounded-button-action border-default px-4 py-1.5 text-base leading-[18px]';
-    const cancel = make('button', `${buttonStyle} bg-primary-soft-alpha hover:bg-primary-ghost-hover`, t('取消', 'Cancel')); cancel.type = 'button'; cancel.onclick = close;
-    const save = make('button', `${buttonStyle} bg-primary-solid not-disabled:hover:bg-text/80 text-primary-solid`, t('应用', 'Apply')); save.type = 'submit'; footer.append(cancel, save);
+    const dismiss = make('button', `${buttonStyle} bg-primary-soft-alpha hover:bg-primary-ghost-hover`, t('关闭', 'Close')); dismiss.type = 'button'; dismiss.onclick = close;
+    const save = make('button', `${buttonStyle} bg-primary-solid not-disabled:hover:bg-text/80 text-primary-solid`); save.type = 'submit'; footer.append(dismiss, save);
     let verified = false;
     let draft = 'initial';
     const sync = (busy) => {
       input.disabled = !selected.threadId || busy;
       save.disabled = input.disabled || !verified;
+      save.textContent = busy ? t('应用中…', 'Applying…') : t('应用', 'Apply');
       reset.disabled = save.disabled;
     };
     const showError = (reason) => {
@@ -93,7 +93,9 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.us
           if (document.activeElement === input) input.select();
         }
       }
-      const text = t(`默认 ${compact(latest.defaultWindow)}`, `Default ${compact(latest.defaultWindow)}`);
+      const defaultWindow = compact(latest.defaultWindow);
+      if (input.placeholder !== defaultWindow) input.placeholder = defaultWindow;
+      const text = t(`默认 ${defaultWindow}`, `Default ${defaultWindow}`);
       if (defaultValue.textContent !== text) {
         defaultValue.textContent = text;
         defaultValue.title = `${format(latest.defaultWindow)} tokens`;
@@ -130,11 +132,11 @@ codexPlus.extension({ inject: { sessionContext: { required: false }, 'codexpp.us
       showError(t('请输入正整数 token 数，或使用 K、M，例如 400K 或 1.2M。', 'Enter a positive token count, or use K or M (for example, 400K or 1.2M).'));
       input.focus();
     };
-    input.value = compact(selected.config.model_context_window);
+    updateSelection(selected);
     sync(false);
     form.append(header, make('div', 'cx-context-model', selected.label), input, defaults, error, footer);
     dialog.append(form); document.body.append(dialog); dialog.showModal();
-    if (input.disabled) cancel.focus(); else { input.focus(); input.select(); }
+    if (input.disabled) dismiss.focus(); else { input.focus(); input.select(); }
     dialog.addEventListener('cancel', (event) => { event.preventDefault(); close(); });
     dialog.addEventListener('click', (event) => { if (event.target === dialog) close(); });
     void api.refresh().then((latest) => {
