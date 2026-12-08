@@ -1,8 +1,13 @@
 {
   "id": "session-context-window",
   "name": "会话上下文调节",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "description": "点击上下文圆环，即可调整当前会话中所选模型的上下文窗口，或恢复模型的默认值。",
+  "preview": "docs/images/market-preview.png",
+  "screenshots": [
+    "docs/images/context-ring-entry.png",
+    "docs/images/session-window.png"
+  ],
   "engines": {
     "codexpp": 1
   },
