@@ -1,6 +1,6 @@
 # 会话上下文调节
 
-一个 Codex++ 社区拓展。点一下 Codex 的**上下文圆环**，就能查看模型默认窗口，或只为**当前会话里的这个模型**调整窗口，不用改动供应商设置。
+一个 Codex++ 社区拓展。点一下 Codex 的**上下文圆环**，就能查看模型默认窗口，或只为**当前会话里的这个模型**调整窗口，不用改动供应商设置。更强大、完整的功能见 [用量状态栏 Pro](https://github.com/130040167/codexpp-usage-statusline-remix)
 
 [安装方式](#安装方式) · [使用图解](#使用图解) · [下载拓展包](https://github.com/130040167/codexpp-session-context-window/releases/latest)
 
